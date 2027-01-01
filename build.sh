@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -eu
 cd "$(dirname "$0")"
-app="MouseSpaces.app"
+app="${1:-MouseSpaces.app}"
 identity="${MOUSESPACES_SIGN_IDENTITY:-}"
 if [[ -z "$identity" && -f .signing-identity ]]; then
   identity="$(cat .signing-identity)"

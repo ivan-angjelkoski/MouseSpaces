@@ -14,6 +14,18 @@ MouseSpaces is a small menu bar app written in [Blood](https://github.com/anomal
 
 Use **Reverse Direction** to swap the two. Left click, right click, middle click and scrolling keep their usual behavior.
 
+## Download and install
+
+**[Download MouseSpaces 0.1.0 for Apple silicon](https://github.com/ivan-angjelkoski/MouseSpaces/releases/download/v0.1.0/MouseSpaces-0.1.0-arm64.dmg)** · [All releases and checksums](https://github.com/ivan-angjelkoski/MouseSpaces/releases)
+
+Requires macOS 15 or later. The DMG includes the complete app. You only need Blood and Xcode tools if you build from source.
+
+1. Open the DMG and drag **MouseSpaces** onto **Applications**. Eject the disk image.
+2. Open MouseSpaces from Applications. This build is ad hoc signed and has not been notarized by Apple. If macOS cannot verify the developer, review [Apple’s guidance](https://support.apple.com/en-us/102445). Only if you trust the download, go to **System Settings → Privacy & Security → Open Anyway** after the first launch attempt.
+3. [Allow Accessibility](#allow-accessibility) and click the mouse icon in the menu bar. Enable **Launch at Login** if you want the app to start automatically.
+
+To check the download for corruption, save the DMG and its matching `.sha256` file in the same directory. From that directory, run `shasum -a 256 -c MouseSpaces-0.1.0-arm64.dmg.sha256` and look for `OK`.
+
 ## Compatibility
 
 - Apple silicon Mac running macOS 15 or later.
@@ -70,7 +82,7 @@ The script compiles the executable, bundles the icon and license, signs the app 
 
 For everyday use, quit MouseSpaces, move the app to **Applications** and open it there before setting up Launch at Login. Keep one active copy.
 
-### 3. Allow Accessibility
+## Allow Accessibility
 
 1. Open **System Settings → Privacy & Security → Accessibility** and enable **MouseSpaces**. If it is missing, use **+** to select the app you built.
 2. Click the outline mouse in the menu bar. Opening the menu rechecks permission. **Enabled** should have a checkmark. Quit and reopen the app if needed.
@@ -110,6 +122,10 @@ Quit the running app before rebuilding. Run `git pull --ff-only` and `./build.sh
 - **Login launch fails** — Check **System Settings → General → Login Items & Extensions**. If you moved the app, turn Launch at Login off and back on from its new location.
 
 To uninstall, disable Launch at Login, quit MouseSpaces, remove its Accessibility entry and move the app to the Trash. To clear saved preferences as well, run `defaults delete local.ivan.MouseSpaces` after quitting.
+
+## Package a DMG
+
+Run `./package-dmg.sh` on Apple silicon with the tools above. It runs the tests and checks, creates a separate ad hoc build, packages the app and an Applications shortcut, mounts the image read-only and verifies a copied app. The DMG and SHA-256 file appear in `dist/`. Archive any existing files for the same version first. The script leaves the local app untouched and does not submit anything to Apple.
 
 ## Development
 
