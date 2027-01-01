@@ -1,0 +1,122 @@
+namespace mousespaces
+
+priv fn item(menu: u64, index: u64) -> u64 needs { Mac } {
+    send(menu,c"itemAtIndex:",index)
+}
+
+priv fn checked(row: u64, on: bool) needs { Mac } {
+    let _ = send(row,c"setState:",if on { 1 } else { 0 })
+}
+
+priv fn preference(name: str) -> bool needs { Mac } {
+    Mac.bool_arg(get(Mac.cls(c"NSUserDefaults"),c"standardUserDefaults"),Mac.sel(c"boolForKey:"),ns(name))
+}
+
+priv fn toggle(name: str) needs { Mac } {
+    let defaults = get(Mac.cls(c"NSUserDefaults"),c"standardUserDefaults")
+    let _ = Mac.two(defaults,Mac.sel(c"setBool:forKey:"),if preference(name) { 0 } else { 1 },ns(name))
+}
+
+priv fn service() -> u64 needs { Mac } {
+    get(Mac.cls(c"SMAppService"),c"mainAppService")
+}
+
+priv fn login() needs { Mac } {
+    let app = service()
+    let state = get(app,c"status")
+    if state != 2 {
+        let action = if state == 1 { Mac.sel(c"unregisterAndReturnError:") } else { Mac.sel(c"registerAndReturnError:") }
+        let err: Vec<u64> = [0]
+        if !Mac.with_error(app,action,mut err.items.slice_mut(0,1)) {
+            let alert = make(c"NSAlert")
+            let _ = send(alert,c"setMessageText:",ns("Couldn’t change Launch at Login"))
+            if err[0] != 0 { let _ = send(alert,c"setInformativeText:",get(err[0],c"localizedDescription")) }
+            let _ = get(alert,c"runModal")
+            return
+        }
+    }
+    if get(app,c"status") == 2 {
+        let _ = get(Mac.cls(c"SMAppService"),c"openSystemSettingsLoginItems")
+    }
+}
+
+priv fn refresh(menu: u64) needs { Mac } {
+    let row = item(menu,0)
+    let wanted = !preference("Paused")
+    let access = Mac.post_access()
+    let port = get(row,c"tag")
+    if port != 0 && (!wanted || !access || !Mac.enabled(port)) {
+        Mac.invalidate(port)
+        Mac.release(port)
+        port = 0
+        let _ = send(item(menu,1),c"setTag:",0)
+    }
+    if wanted && access && port == 0 { port = start(menu) }
+    let _ = send(row,c"setTag:",port)
+    checked(row,port != 0)
+    let title = if !wanted || port != 0 { "Enabled" } else if !access { "Allow Accessibility…" } else { "Retry Enabling…" }
+    let _ = send(row,c"setTitle:",ns(title))
+    checked(item(menu,1),preference("Reverse"))
+    let status = get(service(),c"status")
+    checked(item(menu,2),status == 1)
+    let _ = send(item(menu,2),c"setTitle:",ns(if status == 2 { "Approve Launch at Login…" } else { "Launch at Login" }))
+}
+
+@c_fn("mousespaces_menu")
+pub fn action(_target: u64, selector: u64, sender: u64) {
+    provide { Mac } {
+        if selector == Mac.sel(c"menuNeedsUpdate:") {
+            refresh(sender)
+            return
+        }
+        let menu = get(sender,c"menu")
+        if sender == item(menu,0) {
+            if preference("Paused") || get(sender,c"tag") != 0 { toggle("Paused") }
+            if !preference("Paused") && !Mac.post_access() {
+                let url = send(Mac.cls(c"NSURL"),c"URLWithString:",ns("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
+                let _ = send(get(Mac.cls(c"NSWorkspace"),c"sharedWorkspace"),c"openURL:",url)
+            }
+        } else if sender == item(menu,1) { toggle("Reverse") }
+        else if sender == item(menu,2) { login() }
+        refresh(menu)
+    }
+}
+
+priv fn setup() -> u64 needs { Mac } {
+    let cls = Mac.create_class(Mac.cls(c"NSObject"),c"MouseSpacesActions",0)
+    let choose = Mac.sel(c"choose:")
+    assert Mac.method(cls,choose,Mac.menu_callback(),c"v@:@")
+    assert Mac.method(cls,Mac.sel(c"menuNeedsUpdate:"),Mac.menu_callback(),c"v@:@")
+    Mac.register_class(cls)
+    let target = make(c"MouseSpacesActions")
+    let menu = make(c"NSMenu")
+    let _ = send(menu,c"setDelegate:",target)
+    let add = Mac.sel(c"addItemWithTitle:action:keyEquivalent:")
+    let titles: Vec<str> = ["Enabled","Reverse Direction","Launch at Login"]
+    for title in titles {
+        let row = Mac.three(menu,add,ns(title),choose,ns(""))
+        let _ = send(row,c"setTarget:",target)
+    }
+    let _ = send(menu,c"addItem:",get(Mac.cls(c"NSMenuItem"),c"separatorItem"))
+    let _ = Mac.three(menu,add,ns("Quit MouseSpaces"),Mac.sel(c"terminate:"),ns("q"))
+    let bar = get(Mac.cls(c"NSStatusBar"),c"systemStatusBar")
+    let status = get(Mac.real(bar,Mac.sel(c"statusItemWithLength:"),-2.0),c"retain")
+    let icon = Mac.two(Mac.cls(c"NSImage"),Mac.sel(c"imageWithSystemSymbolName:accessibilityDescription:"),ns("computermouse"),ns("MouseSpaces"))
+    let _ = send(get(status,c"button"),c"setImage:",icon)
+    let _ = send(get(status,c"button"),c"setToolTip:",ns("MouseSpaces"))
+    let _ = send(status,c"setMenu:",menu)
+    menu
+}
+
+pub fn main() {
+    provide { Mac } {
+        let pool = get(Mac.cls(c"NSAutoreleasePool"),c"new")
+        let app = get(Mac.cls(c"NSApplication"),c"sharedApplication")
+        let _ = send(app,c"setActivationPolicy:",1)
+        let menu = setup()
+        if !preference("Paused") && !Mac.post_access() { let _ = Mac.ask_post() }
+        refresh(menu)
+        let _ = get(app,c"run")
+        let _ = get(pool,c"drain")
+    }
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "mousespaces"
+    version: "0.1.0"
+    entry: "mousespaces.main"
+    ffi: Ffi {
+        symbols: ["objc_getClass", "objc_msgSend", "objc_allocateClassPair", "objc_registerClassPair", "class_addMethod", "sel_registerName", "mousespaces_*", "CF*", "CG*", "usleep", "IsSecureEventInputEnabled"]
+        macos: Link {
+            frameworks: ["AppKit", "Foundation", "CoreFoundation", "CoreGraphics", "ApplicationServices", "ServiceManagement", "Carbon"]
+            libs: ["objc"]
+        }
+    }
+}

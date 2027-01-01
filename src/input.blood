@@ -1,0 +1,135 @@
+namespace mousespaces
+
+// Quartz numbers buttons starting at zero. Button 2 is the wheel.
+priv fn arrow(button: u64, reverse: bool) -> u16 {
+    if button != 3 && button != 4 { return 0 }
+    if (button == 3) != reverse { 123 } else { 124 }
+}
+
+priv fn key(code: u16, down: bool, flags: u64) -> u64 needs { Mac } {
+    let e = Mac.key(0,code,down)
+    if e != 0 { Mac.flags(e,flags) }
+    e
+}
+
+// Mission Control expects distinct Control transitions and the native
+// numeric-pad and secondary-function flags on both arrow events.
+priv fn chord(code: u16, held: bool) -> Vec<u64> needs { Mac } {
+    let events: Vec<u64> = []
+    if !held { events.push(key(59,true,0x40001)) }
+    events.push(key(code,true,0xa40000))
+    events.push(key(code,false,0xa40000))
+    if !held { events.push(key(59,false,0)) }
+    events
+}
+
+priv fn switch_space(code: u16) -> bool needs { Mac } {
+    if Mac.secure() || !Mac.post_access() { return false }
+    let events = chord(code,Mac.key_state(1,59) || Mac.key_state(1,62))
+    defer { for j in 0..events.len() { if events[j] != 0 { Mac.release(events[j]) } } }
+    if events.contains(0) { return false }
+    for i in 0..events.len() {
+        if i > 0 && events.len() == 4 { let _ = Mac.delay(6000) }
+        Mac.post(0,events[i])
+    }
+    true
+}
+
+// The menu and tap live on the main run loop. The Enabled item stores the
+// port in its tag and Reverse stores a bit per intercepted button press.
+@c_fn("mousespaces_filter")
+pub fn filter_event(_proxy: u64, kind: u32, event: u64, menu: u64) -> u64 {
+    provide { Mac } {
+        if kind == 0xfffffffe || kind == 0xffffffff {
+            let port = get(item(menu,0),c"tag")
+            if port != 0 { Mac.enable_tap(port,true) }
+            return event
+        }
+        if event == 0 || (kind != 25 && kind != 26 && kind != 27) { return event }
+        let button = Mac.field(event,3)
+        if button != 3 && button != 4 { return event }
+        let reverse = item(menu,1)
+        let mask: u64 = if button == 3 { 1 } else { 2 }
+        let held = get(reverse,c"tag")
+        if kind == 25 {
+            if !switch_space(arrow(button,get(reverse,c"state") == 1)) {
+                let _ = send(reverse,c"setTag:",held & ~mask)
+                return event
+            }
+            let _ = send(reverse,c"setTag:",held | mask)
+            return 0
+        }
+        if held & mask == 0 { return event }
+        if kind == 26 { let _ = send(reverse,c"setTag:",held & ~mask) }
+        return 0
+    }
+}
+
+// Common modes requires the Core Foundation constant by identity. An
+// NSString with the same text creates a private mode that AppKit never runs.
+priv fn schedule(source: u64) needs { Mac } {
+    let modes: Vec<str> = ["kCFRunLoopDefaultMode","NSEventTrackingRunLoopMode","NSModalPanelRunLoopMode"]
+    for mode in modes { Mac.add(Mac.main_loop(),source,ns(mode)) }
+}
+
+priv fn start(menu: u64) -> u64 needs { Mac } {
+    // Other mouse down, up and dragged only. No keyboard event subscription.
+    let port = Mac.tap(1,0,0,0x0e000000,Mac.filter_callback(),menu)
+    if port == 0 { return 0 }
+    let source = Mac.source(0,port,0)
+    if source == 0 {
+        Mac.invalidate(port)
+        Mac.release(port)
+        return 0
+    }
+    schedule(source)
+    Mac.release(source)
+    Mac.enable_tap(port,true)
+    port
+}
+
+test "only side buttons map to arrows" {
+    for b in 0..32 {
+        if b != 3 && b != 4 { assert arrow(b,false) == 0 && arrow(b,true) == 0 }
+    }
+    assert arrow(3,false) == 123 && arrow(4,false) == 124
+    assert arrow(3,true) == 124 && arrow(4,true) == 123
+}
+
+test "native Space shortcuts preserve physical Control" {
+    provide { Mac } {
+        for b in 3..5 {
+            let code = arrow(b,false)
+            let events = chord(code,false)
+            let held = chord(code,true)
+            defer {
+                for e in events { Mac.release(e) }
+                for e in held { Mac.release(e) }
+            }
+            assert events.len() == 4 && held.len() == 2
+            assert Mac.field(events[0],9) == 59 && Mac.read_flags(events[0]) & 0x40000 != 0
+            assert Mac.field(events[3],9) == 59 && Mac.read_flags(events[3]) == 0
+            for i in 0..2 {
+                assert Mac.field(held[i],9) == code.to_u64()
+                assert Mac.field(events[i+1],9) == code.to_u64()
+                assert Mac.read_flags(events[i+1]) == 0xa40000
+            }
+        }
+    }
+}
+
+test "mouse source participates in the ordinary AppKit run loop" {
+    provide { Mac } {
+        let pool = get(Mac.cls(c"NSAutoreleasePool"),c"new")
+        defer { let _ = get(pool,c"drain") }
+        let context: Vec<u64> = Vec.filled(10,0)
+        let source = Mac.create_source(0,0,mut context.items.slice_mut(0,10))
+        assert source != 0
+        defer {
+            Mac.invalidate_source(source)
+            Mac.release(source)
+        }
+        schedule(source)
+        assert Mac.contains_source(Mac.main_loop(),source,ns("kCFRunLoopDefaultMode"))
+    }
+}

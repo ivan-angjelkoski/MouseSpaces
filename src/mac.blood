@@ -1,0 +1,57 @@
+namespace mousespaces
+
+priv extern service Mac {
+    fn create_class(parent: u64, name: std.ffi.CStr, bytes: u64) -> u64 = "objc_allocateClassPair"
+    fn register_class(cls: u64) = "objc_registerClassPair"
+    fn method(cls: u64, sel: u64, callback: std.ffi.CFn<fn(u64,u64,u64)>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn with_error(obj: u64, sel: u64, @ptr mut err: [u64]) -> bool = "objc_msgSend"
+    fn cls(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn sel(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn get(obj: u64, sel: u64) -> u64 = "objc_msgSend"
+    fn one(obj: u64, sel: u64, a: u64) -> u64 = "objc_msgSend"
+    fn two(obj: u64, sel: u64, a: u64, b: u64) -> u64 = "objc_msgSend"
+    fn three(obj: u64, sel: u64, a: u64, b: u64, c: u64) -> u64 = "objc_msgSend"
+    fn bool_arg(obj: u64, sel: u64, arg: u64) -> bool = "objc_msgSend"
+    fn real(obj: u64, sel: u64, x: f64) -> u64 = "objc_msgSend"
+    fn utf8(obj: u64, sel: u64, text: [u8], encoding: u64) -> u64 = "objc_msgSend"
+    fn secure() -> bool = "IsSecureEventInputEnabled"
+    fn post_access() -> bool = "CGPreflightPostEventAccess"
+    fn ask_post() -> bool = "CGRequestPostEventAccess"
+    fn tap(place: u32, order: u32, opts: u32, mask: u64, callback: std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>, ctx: u64) -> u64 = "CGEventTapCreate"
+    fn enable_tap(port: u64, enabled: bool) = "CGEventTapEnable"
+    fn enabled(port: u64) -> bool = "CGEventTapIsEnabled"
+    fn invalidate(port: u64) = "CFMachPortInvalidate"
+    fn source(alloc: u64, port: u64, order: u64) -> u64 = "CFMachPortCreateRunLoopSource"
+    fn main_loop() -> u64 = "CFRunLoopGetMain"
+    fn contains_source(loop_ref: u64, source: u64, mode: u64) -> bool = "CFRunLoopContainsSource"
+    fn create_source(alloc: u64, order: i64, @ptr mut context: [u64]) -> u64 = "CFRunLoopSourceCreate"
+    fn invalidate_source(source: u64) = "CFRunLoopSourceInvalidate"
+    fn add(loop_ref: u64, source: u64, mode: u64) = "CFRunLoopAddSource"
+    fn field(event: u64, key: u32) -> u64 = "CGEventGetIntegerValueField"
+    fn key(source: u64, code: u16, down: bool) -> u64 = "CGEventCreateKeyboardEvent"
+    fn read_flags(event: u64) -> u64 = "CGEventGetFlags"
+    fn key_state(source: u32, code: u16) -> bool = "CGEventSourceKeyState"
+    fn flags(event: u64, flags: u64) = "CGEventSetFlags"
+    fn post(place: u32, event: u64) = "CGEventPost"
+    fn release(ref: u64) = "CFRelease"
+    fn delay(micros: u32) -> i32 = "usleep"
+    @c_symbol("mousespaces_filter") fn filter_callback() -> std.ffi.CFn<fn(u64,u32,u64,u64) -> u64>
+    @c_symbol("mousespaces_menu") fn menu_callback() -> std.ffi.CFn<fn(u64,u64,u64)>
+}
+
+priv fn get(obj: u64, name: std.ffi.CStr) -> u64 needs { Mac } {
+    Mac.get(obj, Mac.sel(name))
+}
+
+priv fn send(obj: u64, name: std.ffi.CStr, value: u64) -> u64 needs { Mac } {
+    Mac.one(obj, Mac.sel(name), value)
+}
+
+priv fn make(class_name: std.ffi.CStr) -> u64 needs { Mac } {
+    get(get(Mac.cls(class_name), c"new"), c"autorelease")
+}
+
+priv fn ns(s: str) -> u64 needs { Mac } {
+    let raw = get(Mac.cls(c"NSString"), c"alloc")
+    get(Mac.utf8(raw, Mac.sel(c"initWithBytes:length:encoding:"), s, 4), c"autorelease")
+}
